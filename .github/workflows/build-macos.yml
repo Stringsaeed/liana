@@ -1,0 +1,106 @@
+# Builds one tagged release: signed + notarized universal DMG, uploaded to the (draft) GitHub
+# release, which is then published. Stable releases also bump the Homebrew cask.
+name: Build macOS release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      channel:
+        description: stable or beta
+        type: string
+        default: stable
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    # macOS picks the window chrome from the linked SDK: below 26, apps get the flat pre-glass look.
+    runs-on: xcode-27
+    timeout-minutes: 75
+    env:
+      TAG: ${{ inputs.tag }}
+      CHANNEL: ${{ inputs.channel }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - run: brew install xcodegen
+
+      - name: Version
+        run: |
+          if [ "$CHANNEL" = beta ]; then
+            # Betas aren't committed version bumps; stamp the tag's version into this build only.
+            sed -i '' "s/MARKETING_VERSION: \"[^\"]*\"/MARKETING_VERSION: \"${TAG#v}\"/" project.yml
+          fi
+          v=$(sed -n 's/^ *MARKETING_VERSION: *"\([^"]*\)".*/\1/p' project.yml)
+          [ "v$v" = "$TAG" ] || { echo "::error::project.yml is $v but the tag is $TAG"; exit 1; }
+
+      - name: Test
+        run: swift test --package-path Packages/LianaKit
+
+      - name: Notarization key
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Build, sign, notarize
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+        run: Scripts/release/build.sh
+
+      - name: Upload and publish
+        run: |
+          gh release upload "$TAG" dist/* --clobber
+          if [ "$CHANNEL" = beta ]; then
+            gh release edit "$TAG" --draft=false --prerelease
+          else
+            gh release edit "$TAG" --draft=false --latest
+          fi
+
+      - name: Remove the notarization key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
+
+      - id: out
+        run: |
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "sha=$(shasum -a 256 dist/*.dmg | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+    outputs:
+      version: ${{ steps.out.outputs.version }}
+      sha: ${{ steps.out.outputs.sha }}
+
+  homebrew:
+    needs: macos
+    if: inputs.channel != 'beta'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+          path: liana
+      - uses: actions/checkout@v4
+        with:
+          repository: Stringsaeed/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+      - name: Bump cask
+        run: |
+          liana/Scripts/release/update-cask.sh "${{ needs.macos.outputs.version }}" "${{ needs.macos.outputs.sha }}" tap
+          cd tap
+          git config user.name "liana-release[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/liana.rb
+          git diff --cached --quiet && { echo "cask already current"; exit 0; }
+          git commit -m "liana ${{ needs.macos.outputs.version }}"
+          git push

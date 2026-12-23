@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    # Keep this on the same image as the release build in build-macos.yml.
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Test
+        run: swift test --package-path Packages/LianaKit
+      - name: Build
+        run: Scripts/build.sh Release
+        env:
+          SIGN_IDENTITY: "-"
