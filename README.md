@@ -1,7 +1,31 @@
+<img src="Previews/icon.png" width="96" alt="">
+
 # Liana
 
 A native macOS link router. Make it your default browser and every link you click either goes straight
 to the browser or profile you chose for it, or opens a small picker at your pointer.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Previews/picker-dark.png">
+  <img src="Previews/picker-light.png" width="372" alt="The picker, listing two Helium profiles, Google Chrome and Safari for a link">
+</picture>
+
+## Install
+
+Needs macOS 14 or later, on Apple silicon or Intel.
+
+```bash
+brew tap stringsaeed/tap
+brew trust --cask stringsaeed/tap/liana   # Homebrew asks for this with any cask outside its own
+brew install --cask stringsaeed/tap/liana
+```
+
+Or [download the latest DMG](https://github.com/Stringsaeed/liana/releases/latest) and drag Liana onto
+Applications. It's signed and notarized by Apple.
+
+Then open Liana, click **Make Default…** and confirm. Liana can't see links until it's your default browser.
+
+To update, run `brew upgrade --cask liana` or download the new DMG. Liana doesn't check for updates itself.
 
 ## Using it
 
@@ -16,6 +40,11 @@ to the browser or profile you chose for it, or opens a small picker at your poin
 | `⇧` while clicking a link | Ignore the rules and show the picker |
 
 **Rules.** One rule can combine any of these. The first rule that matches wins.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Previews/settings-dark.png">
+  <img src="Previews/settings-light.png" width="720" alt="Rules in settings: GitHub and Slack links go to a work profile, YouTube to a personal one">
+</picture>
 
 - **Links**: `github.com` (with subdomains), `*.example.com` (subdomains only), `github.com/acme`,
   `localhost:3000`, `*` as a wildcard, or a regular expression.
